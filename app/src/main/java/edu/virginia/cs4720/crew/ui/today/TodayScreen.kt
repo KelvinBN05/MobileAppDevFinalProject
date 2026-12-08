@@ -224,6 +224,7 @@ private fun DailyLogs() {
             }
             if (meals.isEmpty() && workouts.isEmpty()) Text("No entries for this date.")
             meals.forEach { meal ->
+                androidx.compose.runtime.key(meal.reference.path) {
                 val servings = meal.getDouble("servings") ?: 1.0
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
@@ -234,8 +235,10 @@ private fun DailyLogs() {
                         EntryActions(meal, workout = false)
                     }
                 }
+                }
             }
             workouts.forEach { workout ->
+                androidx.compose.runtime.key(workout.reference.path) {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text(workout.getString("name") ?: "Workout", style = MaterialTheme.typography.titleMedium)
@@ -243,6 +246,7 @@ private fun DailyLogs() {
                         Text(if (workout.getBoolean("shared") == true) "Shared with crew" else "Private")
                         EntryActions(workout, workout = true)
                     }
+                }
                 }
             }
             Button(onClick = {

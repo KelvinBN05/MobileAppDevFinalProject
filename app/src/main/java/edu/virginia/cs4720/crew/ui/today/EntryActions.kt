@@ -39,8 +39,8 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
         var servingSize by rememberSaveable(entry.id) { mutableStateOf(entry.getString("servingSize") ?: "1 serving") }
         var mealType by rememberSaveable(entry.id) { mutableStateOf(entry.getString("mealType") ?: "breakfast") }
         val keys = if (workout) listOf("durationMin") else listOf("kcal", "protein", "carbs", "fat", "servings")
-        val values = remember(entry.id, editing) { keys.associateWith { mutableStateOf((entry.get(it) as? Number)?.toString() ?: "0") } }
-        var exercises by remember(entry.id, editing) {
+        var values by rememberSaveable(entry.id, editing) { mutableStateOf(keys.associateWith { (entry.get(it) as? Number)?.toString() ?: "0" }) }
+        var exercises by rememberSaveable(entry.id, editing) {
             mutableStateOf((entry.get("exercises") as? List<*>).orEmpty().mapNotNull { item ->
                 val exercise = item as? Map<*, *> ?: return@mapNotNull null
                 ExerciseDraft(exercise["name"]?.toString().orEmpty(), (exercise["sets"] as? List<*>).orEmpty().mapNotNull setRow@ { row ->
@@ -59,7 +59,7 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
                     else {
                         OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
                         keys.forEach { key ->
-                            OutlinedTextField(values.getValue(key).value, { values.getValue(key).value = it }, label = { Text(when (key) { "durationMin" -> "Duration (minutes)"; "kcal" -> "Calories per serving"; "servings" -> "Servings"; else -> "$key (g per serving)" }) }, singleLine = true)
+                            OutlinedTextField(values.getValue(key), { values = values + (key to it) }, label = { Text(when (key) { "durationMin" -> "Duration (minutes)"; "kcal" -> "Calories per serving"; "servings" -> "Servings"; else -> "$key (g per serving)" }) }, singleLine = true)
                         }
                     }
                     if (!deleting) { Row { Text("Share with current crew"); Switch(shared, { shared = it }, enabled = !busy) } }
@@ -89,7 +89,7 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
             },
             confirmButton = {
                 TextButton(enabled = !busy, onClick = {
-                    val numbers = values.mapValues { it.value.value.toDoubleOrNull() }
+                    val numbers = values.mapValues { it.value.toDoubleOrNull() }
                     if (!deleting && (name.trim().length !in 1..80 || numbers.any { (key, number) ->
                         val maximum = when (key) { "kcal" -> 20000.0; "servings" -> 50.0; "durationMin" -> 1440.0; else -> 2000.0 }
                         number == null || !number.isFinite() || number < (if (key == "servings") 0.01 else 0.0) || number > maximum || (key == "durationMin" && number % 1 != 0.0)

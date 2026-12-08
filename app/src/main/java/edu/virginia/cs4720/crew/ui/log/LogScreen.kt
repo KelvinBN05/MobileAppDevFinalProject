@@ -20,8 +20,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import edu.virginia.cs4720.crew.data.*
 import kotlinx.coroutines.launch
 
-data class SetDraft(val reps: String = "", val weight: String = "")
-data class ExerciseDraft(val name: String = "", val sets: List<SetDraft> = listOf(SetDraft()))
+data class SetDraft(val reps: String = "", val weight: String = "") : java.io.Serializable
+data class ExerciseDraft(val name: String = "", val sets: List<SetDraft> = listOf(SetDraft())) : java.io.Serializable
 
 class LogViewModel(private val savedState: androidx.lifecycle.SavedStateHandle) : ViewModel() {
     var exercises by mutableStateOf(restoreExercises(savedState.get<String>("exercise_draft"))); private set
