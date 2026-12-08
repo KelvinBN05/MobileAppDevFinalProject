@@ -34,7 +34,7 @@ Compilation and device behavior are not yet verified. The assistant environment 
 4. Test rotation/backgrounding during drafts, timer, editing, lookup and saving.
 5. Check workout leaderboard reconciliation after deleting workouts; currently deletion does not decrement weekly totals.
 6. Shared post cleanup currently targets the user's current crew; historical crew transitions need review.
-7. Food lookup is by barcode; name-based food search is not implemented.
+7. Food lookup supports barcode and explicit name searches; verify serving basis and missing nutrition before saving.
 8. Finish project webpage and generate the final APK after checks pass.
 
 The rest timer displays completion in the app; it does not send a background notification. Workout exercise/set drafts use SavedStateHandle for process recreation; other form fields and the rest timer use saved Compose state. Test recreation on a device before delivery. Nutrition lookup supplies per-100g/ml values; verify the package and fill missing fields before saving.
