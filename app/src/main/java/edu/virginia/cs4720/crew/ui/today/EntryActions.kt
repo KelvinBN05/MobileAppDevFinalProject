@@ -35,6 +35,8 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
     if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
     if (editing || deleting) {
         var name by rememberSaveable(entry.id) { mutableStateOf(entry.getString("name").orEmpty()) }
+        var servingSize by rememberSaveable(entry.id) { mutableStateOf(entry.getString("servingSize") ?: "1 serving") }
+        var mealType by rememberSaveable(entry.id) { mutableStateOf(entry.getString("mealType") ?: "breakfast") }
         val keys = if (workout) listOf("durationMin") else listOf("kcal", "protein", "carbs", "fat", "servings")
         val values = remember(entry.id, editing) { keys.associateWith { mutableStateOf((entry.get(it) as? Number)?.toString() ?: "0") } }
         var exercises by remember(entry.id, editing) {
@@ -57,6 +59,13 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
                         OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
                         keys.forEach { key ->
                             OutlinedTextField(values.getValue(key).value, { values.getValue(key).value = it }, label = { Text(when (key) { "durationMin" -> "Duration (minutes)"; "kcal" -> "Calories per serving"; "servings" -> "Servings"; else -> "$key (g per serving)" }) }, singleLine = true)
+                        }
+                    }
+                    if (!workout && !deleting) {
+                        OutlinedTextField(servingSize, { servingSize = it }, label = { Text("Serving size") }, singleLine = true)
+                        Text("Meal type")
+                        listOf("breakfast", "lunch", "dinner", "snack").forEach { type ->
+                            FilterChip(selected = mealType == type, onClick = { mealType = type }, label = { Text(type) })
                         }
                     }
                     if (workout && !deleting) {
@@ -89,6 +98,12 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
                             (it.reps.toIntOrNull() ?: 0) !in 1..1000 || weight == null || !weight.isFinite() || weight !in 0.0..2000.0
                         }
                     })) { error = "Check exercise names, reps (1–1000), and weights (0–2000 kg)."; return@TextButton }
+                    if (!deleting && !workout && (servingSize.trim().length !in 1..80 || mealType !in listOf("breakfast", "lunch", "dinner", "snack"))) {
+                        error = "Enter a serving size and select a meal type."; return@TextButton
+                    }
+                    val savedServingSize = servingSize.trim()
+                    val savedMealType = mealType
+                    val savedName = name.trim()
                     val exerciseSnapshot = exercises
                     busy = true
                     scope.launch {
@@ -103,11 +118,16 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
                                 batch.delete(entry.reference)
                                 if (postExists) batch.delete(post!!)
                             } else {
-                                val update = mutableMapOf<String, Any>("name" to name.trim())
+                                val update = mutableMapOf<String, Any>("name" to savedName)
                                 numbers.forEach { (key, value) -> update[key] = if (key == "durationMin") value!!.toInt() else value!! }
                                 if (workout) update["exercises"] = exerciseSnapshot.map { e -> mapOf("name" to e.name.trim(), "sets" to e.sets.map { mapOf("reps" to it.reps.toInt(), "weightKg" to it.weight.toDouble()) }) }
+                                if (!workout) { update["servingSize"] = savedServingSize; update["mealType"] = savedMealType }
                                 batch.update(entry.reference, update)
-                                if (postExists) batch.update(post!!, "summary", name.trim())
+                                if (postExists) {
+                                    val summary = if (workout) "$savedName · ${exerciseSnapshot.size} exercises · ${numbers.getValue("durationMin")!!.toInt()} min"
+                                        else "$savedName · ${numbers.getValue("kcal")!! * numbers.getValue("servings")!!} kcal · ${numbers.getValue("protein")!! * numbers.getValue("servings")!!} g protein"
+                                    batch.update(post!!, "summary", summary.take(280))
+                                }
                             }
                             batch.commit().await()
                             editing = false; deleting = false; error = ""
