@@ -85,16 +85,9 @@ fun TodayScreen(
         ) {
             StepCard(steps = steps, goal = DEFAULT_STEP_GOAL, onEnable = onEnableSteps)
 
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-            ) {
-                Text(
-                    "Calories, protein and today's entries are coming soon.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(16.dp),
-                )
-            }
+            DailyLogs()
+
+
         }
     }
 }
@@ -168,4 +161,34 @@ private fun TodayPreview() {
             onEnableSteps = {}, onOpenSettings = {},
         )
     }
+}
+
+
+@Composable
+private fun DailyLogs() {
+    var text by rememberSaveable { mutableStateOf("Loading entries…") }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+        val registrations = mutableListOf<com.google.firebase.firestore.ListenerRegistration>()
+        val meals = mutableListOf<com.google.firebase.firestore.DocumentSnapshot>()
+        val workouts = mutableListOf<com.google.firebase.firestore.DocumentSnapshot>()
+        fun refresh() {
+            val kcal = meals.sumOf { (it.getDouble("kcal") ?: 0.0) * (it.getDouble("servings") ?: 1.0) }
+            val protein = meals.sumOf { (it.getDouble("protein") ?: 0.0) * (it.getDouble("servings") ?: 1.0) }
+            text = "%.0f kcal · %.0f g protein\n\n".format(kcal, protein) +
+                (meals + workouts).joinToString("\n") { it.getString("name") ?: "Workout" }.ifEmpty { "No entries today." }
+        }
+        if (uid != null) {
+            listOf("meals" to meals, "workouts" to workouts).forEach { (collection, target) ->
+                registrations += com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                    .collection("users/$uid/$collection").whereEqualTo("day", Dates.dayKey())
+                    .addSnapshotListener { snapshot, error ->
+                        if (error != null) text = "Unable to load entries: ${error.localizedMessage}"
+                        else if (snapshot != null) { target.clear(); target.addAll(snapshot.documents); refresh() }
+                    }
+            }
+        }
+        onDispose { registrations.forEach { it.remove() } }
+    }
+    Card(Modifier.fillMaxWidth()) { Text(text, Modifier.padding(16.dp)) }
 }
