@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "449716568173",
+    "project_id": "crew-e94e7",
+    "storage_bucket": "crew-e94e7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:449716568173:android:55f0acfaa0adc40d233f64",
+        "android_client_info": {
+          "package_name": "edu.virginia.cs4720.crew"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyConLjNTY-78uFBMFmSKeDbnjdQntDKYD0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
