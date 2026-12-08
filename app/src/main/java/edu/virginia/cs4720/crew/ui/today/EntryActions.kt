@@ -14,6 +14,8 @@ import edu.virginia.cs4720.crew.data.await
 import edu.virginia.cs4720.crew.data.toFirestoreMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import edu.virginia.cs4720.crew.ui.log.ExerciseDraft
+import edu.virginia.cs4720.crew.ui.log.SetDraft
 
 /** Existing records retain their creation time, sharing choice, and workout set data. */
 @Composable
@@ -32,6 +34,16 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
         var name by rememberSaveable(entry.id) { mutableStateOf(entry.getString("name").orEmpty()) }
         val keys = if (workout) listOf("durationMin") else listOf("kcal", "protein", "carbs", "fat", "servings")
         val values = remember(entry.id, editing) { keys.associateWith { mutableStateOf((entry.get(it) as? Number)?.toString() ?: "0") } }
+        var exercises by remember(entry.id, editing) {
+            mutableStateOf((entry.get("exercises") as? List<*>).orEmpty().mapNotNull { item ->
+                val exercise = item as? Map<*, *> ?: return@mapNotNull null
+                ExerciseDraft(exercise["name"]?.toString().orEmpty(), (exercise["sets"] as? List<*>).orEmpty().mapNotNull setRow@ { row ->
+                    val set = row as? Map<*, *> ?: return@setRow null
+                    SetDraft(set["reps"].toString(), set["weightKg"].toString())
+                })
+            })
+        }
+        fun updateExercise(index: Int, value: ExerciseDraft) { exercises = exercises.mapIndexed { i, old -> if (i == index) value else old } }
         AlertDialog(
             onDismissRequest = { if (!busy) { editing = false; deleting = false } },
             title = { Text(if (deleting) "Delete entry?" else "Edit entry") },
@@ -44,6 +56,20 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
                             OutlinedTextField(values.getValue(key).value, { values.getValue(key).value = it }, label = { Text(when (key) { "durationMin" -> "Duration (minutes)"; "kcal" -> "Calories per serving"; "servings" -> "Servings"; else -> "$key (g per serving)" }) }, singleLine = true)
                         }
                     }
+                    if (workout && !deleting) {
+                        exercises.forEachIndexed { index, exercise ->
+                            OutlinedTextField(exercise.name, { updateExercise(index, exercise.copy(name = it)) }, label = { Text("Exercise ${index + 1}") })
+                            exercise.sets.forEachIndexed { setIndex, set ->
+                                Text("Set ${setIndex + 1}")
+                                OutlinedTextField(set.reps, { value -> updateExercise(index, exercise.copy(sets = exercise.sets.mapIndexed { i, old -> if (i == setIndex) old.copy(reps = value) else old })) }, label = { Text("Reps") })
+                                OutlinedTextField(set.weight, { value -> updateExercise(index, exercise.copy(sets = exercise.sets.mapIndexed { i, old -> if (i == setIndex) old.copy(weight = value) else old })) }, label = { Text("Weight (kg)") })
+                                TextButton(enabled = !busy && exercise.sets.size > 1, onClick = { updateExercise(index, exercise.copy(sets = exercise.sets.filterIndexed { i, _ -> i != setIndex })) }) { Text("Remove set") }
+                            }
+                            TextButton(enabled = !busy && exercise.sets.size < 50, onClick = { updateExercise(index, exercise.copy(sets = exercise.sets + SetDraft())) }) { Text("Add set") }
+                            TextButton(enabled = !busy && exercises.size > 1, onClick = { exercises = exercises.filterIndexed { i, _ -> i != index } }) { Text("Remove exercise") }
+                        }
+                        TextButton(enabled = !busy && exercises.size < 30, onClick = { exercises = exercises + ExerciseDraft() }) { Text("Add exercise") }
+                    }
                     if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
                 }
             },
@@ -54,6 +80,13 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
                         val maximum = when (key) { "kcal" -> 20000.0; "servings" -> 50.0; "durationMin" -> 1440.0; else -> 2000.0 }
                         number == null || !number.isFinite() || number < (if (key == "servings") 0.01 else 0.0) || number > maximum || (key == "durationMin" && number % 1 != 0.0)
                     })) { error = "Check the name and numeric values."; return@TextButton }
+                    if (!deleting && workout && (exercises.size !in 1..30 || exercises.any { e ->
+                        e.name.trim().length !in 1..80 || e.sets.size !in 1..50 || e.sets.any {
+                            val weight = it.weight.toDoubleOrNull()
+                            (it.reps.toIntOrNull() ?: 0) !in 1..1000 || weight == null || !weight.isFinite() || weight !in 0.0..2000.0
+                        }
+                    })) { error = "Check exercise names, reps (1–1000), and weights (0–2000 kg)."; return@TextButton }
+                    val exerciseSnapshot = exercises
                     busy = true
                     scope.launch {
                         try {
@@ -69,6 +102,7 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
                             } else {
                                 val update = mutableMapOf<String, Any>("name" to name.trim())
                                 numbers.forEach { (key, value) -> update[key] = if (key == "durationMin") value!!.toInt() else value!! }
+                                if (workout) update["exercises"] = exerciseSnapshot.map { e -> mapOf("name" to e.name.trim(), "sets" to e.sets.map { mapOf("reps" to it.reps.toInt(), "weightKg" to it.weight.toDouble()) }) }
                                 batch.update(entry.reference, update)
                                 if (postExists) batch.update(post!!, "summary", name.trim())
                             }
