@@ -38,3 +38,7 @@ Compilation and device behavior are not yet verified. The assistant environment 
 8. Finish project webpage and generate the final APK after checks pass.
 
 The rest timer displays completion in the app; it does not send a background notification. Workout exercise/set drafts use SavedStateHandle for process recreation; other form fields and the rest timer use saved Compose state. Test recreation on a device before delivery. Nutrition lookup supplies per-100g/ml values; verify the package and fill missing fields before saving.
+
+## GitHub build checks
+
+The Android build workflow runs on pushes to `main` / `kelvin-logging` and on pull requests. It compiles the debug APK and runs unit tests. Open the repository's **Actions** tab to inspect the result and download the APK or test reports. A successful build without `google-services.json` validates compilation, but that APK shows Firebase setup instructions; it is not the configured demo APK. Firebase/device integration still requires local testing with your project configuration.
