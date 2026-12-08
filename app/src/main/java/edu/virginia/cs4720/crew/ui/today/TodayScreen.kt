@@ -224,6 +224,7 @@ private fun DailyLogs() {
                         Text("${meal.getString("mealType").orEmpty()} · $servings servings")
                         Text("%.0f kcal · %.1f g protein".format((meal.getDouble("kcal") ?: 0.0) * servings, (meal.getDouble("protein") ?: 0.0) * servings))
                         Text(if (meal.getBoolean("shared") == true) "Shared with crew" else "Private")
+                        EntryActions(meal, workout = false)
                     }
                 }
             }
@@ -233,6 +234,7 @@ private fun DailyLogs() {
                         Text(workout.getString("name") ?: "Workout", style = MaterialTheme.typography.titleMedium)
                         Text("${workout.getLong("durationMin") ?: 0} min · ${(workout.get("exercises") as? List<*>)?.size ?: 0} exercises")
                         Text(if (workout.getBoolean("shared") == true) "Shared with crew" else "Private")
+                        EntryActions(workout, workout = true)
                     }
                 }
             }
