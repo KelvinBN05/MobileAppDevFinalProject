@@ -203,6 +203,10 @@ fun LogScreen(vm: LogViewModel = viewModel()) {
             }
             OutlinedButton(enabled = vm.exercises.size < 30 && !vm.busy, onClick = vm::addExercise) { Text("Add exercise") }
         } else {
+            FoodLookup { food ->
+                name = food.name; kcal = food.calories; protein = food.protein
+                carbs = food.carbs; fat = food.fat; servings = "1"; servingSize = "100 g/ml (check package)"
+            }
             Text("Nutrition per serving")
             Input("Calories", kcal) { kcal = it }; Input("Protein (g)", protein) { protein = it }
             Input("Carbs (g)", carbs) { carbs = it }; Input("Fat (g)", fat) { fat = it }
