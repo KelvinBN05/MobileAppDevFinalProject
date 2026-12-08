@@ -35,6 +35,7 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
     if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
     if (editing || deleting) {
         var name by rememberSaveable(entry.id) { mutableStateOf(entry.getString("name").orEmpty()) }
+        var shared by rememberSaveable(entry.id) { mutableStateOf(entry.getBoolean("shared") == true) }
         var servingSize by rememberSaveable(entry.id) { mutableStateOf(entry.getString("servingSize") ?: "1 serving") }
         var mealType by rememberSaveable(entry.id) { mutableStateOf(entry.getString("mealType") ?: "breakfast") }
         val keys = if (workout) listOf("durationMin") else listOf("kcal", "protein", "carbs", "fat", "servings")
@@ -61,6 +62,7 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
                             OutlinedTextField(values.getValue(key).value, { values.getValue(key).value = it }, label = { Text(when (key) { "durationMin" -> "Duration (minutes)"; "kcal" -> "Calories per serving"; "servings" -> "Servings"; else -> "$key (g per serving)" }) }, singleLine = true)
                         }
                     }
+                    if (!deleting) { Row { Text("Share with current crew"); Switch(shared, { shared = it }, enabled = !busy) } }
                     if (!workout && !deleting) {
                         OutlinedTextField(servingSize, { servingSize = it }, label = { Text("Serving size") }, singleLine = true)
                         Text("Meal type")
@@ -104,13 +106,16 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
                     val savedServingSize = servingSize.trim()
                     val savedMealType = mealType
                     val savedName = name.trim()
+                    val savedShared = shared
                     val exerciseSnapshot = exercises
                     busy = true
                     scope.launch {
                         try {
                             val db = FirebaseFirestore.getInstance()
                             val uid = entry.reference.parent.parent!!.id
-                            val crewId = db.document("users/$uid").get().await().getString("crewId")
+                            val profile = db.document("users/$uid").get().await()
+                            val crewId = profile.getString("crewId")
+                            require(deleting || !savedShared || crewId != null) { "Join a crew before sharing, or save privately." }
                             val post = crewId?.let { db.document("crews/$it/posts/${uid}_${entry.id}") }
                             val postExists = post?.get()?.await()?.exists() == true
                             val batch = db.batch()
@@ -118,15 +123,21 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
                                 batch.delete(entry.reference)
                                 if (postExists) batch.delete(post!!)
                             } else {
-                                val update = mutableMapOf<String, Any>("name" to savedName)
+                                val update = mutableMapOf<String, Any>("name" to savedName, "shared" to savedShared)
                                 numbers.forEach { (key, value) -> update[key] = if (key == "durationMin") value!!.toInt() else value!! }
                                 if (workout) update["exercises"] = exerciseSnapshot.map { e -> mapOf("name" to e.name.trim(), "sets" to e.sets.map { mapOf("reps" to it.reps.toInt(), "weightKg" to it.weight.toDouble()) }) }
                                 if (!workout) { update["servingSize"] = savedServingSize; update["mealType"] = savedMealType }
                                 batch.update(entry.reference, update)
-                                if (postExists) {
-                                    val summary = if (workout) "$savedName · ${exerciseSnapshot.size} exercises · ${numbers.getValue("durationMin")!!.toInt()} min"
-                                        else "$savedName · ${numbers.getValue("kcal")!! * numbers.getValue("servings")!!} kcal · ${numbers.getValue("protein")!! * numbers.getValue("servings")!!} g protein"
-                                    batch.update(post!!, "summary", summary.take(280))
+                                val summary = if (workout) "$savedName · ${exerciseSnapshot.size} exercises · ${numbers.getValue("durationMin")!!.toInt()} min"
+                                    else "$savedName · ${numbers.getValue("kcal")!! * numbers.getValue("servings")!!} kcal · ${numbers.getValue("protein")!! * numbers.getValue("servings")!!} g protein"
+                                if (!savedShared && postExists) batch.delete(post!!)
+                                else if (savedShared && postExists) batch.update(post!!, "summary", summary.take(280))
+                                else if (savedShared && crewId != null) {
+                                    edu.virginia.cs4720.crew.data.CrewRepository(db, edu.virginia.cs4720.crew.data.UserRepository(db)).addPostToBatch(
+                                        batch, crewId, uid, profile.getString("displayName").orEmpty(),
+                                        if (workout) edu.virginia.cs4720.crew.data.PostType.WORKOUT else edu.virginia.cs4720.crew.data.PostType.MEAL,
+                                        entry.id, summary, entry.getString("day").orEmpty(),
+                                    )
                                 }
                             }
                             batch.commit().await()
