@@ -171,6 +171,7 @@ fun LogScreen(vm: LogViewModel = viewModel()) {
                 }
                 TextButton(onClick = { showTemplates = false }) { Text("Close templates") }
             }
+            RestTimer()
             Input("Duration (minutes)", duration) { duration = it }
             vm.exercises.forEachIndexed { index, draft ->
                 Card(Modifier.fillMaxWidth()) {
