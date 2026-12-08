@@ -20,17 +20,30 @@ import com.google.firebase.firestore.FirebaseFirestore
 import edu.virginia.cs4720.crew.data.*
 import kotlinx.coroutines.launch
 
+data class SetDraft(val reps: String = "", val weight: String = "")
+data class ExerciseDraft(val name: String = "", val sets: List<SetDraft> = listOf(SetDraft()))
+
 class LogViewModel : ViewModel() {
+    var exercises by mutableStateOf(listOf(ExerciseDraft())); private set
+    fun updateExercise(index: Int, value: ExerciseDraft) { exercises = exercises.mapIndexed { i, old -> if (i == index) value else old } }
+    fun addExercise() { if (exercises.size < 30) exercises = exercises + ExerciseDraft() }
+    fun removeExercise(index: Int) { if (exercises.size > 1) exercises = exercises.filterIndexed { i, _ -> i != index } }
     var busy by mutableStateOf(false); private set
     var message by mutableStateOf(""); private set
     var savedCount by mutableIntStateOf(0); private set
-    fun save(workout: Boolean, name: String, numbers: List<String>, servings: String, type: String, shared: Boolean, exercise: String, reps: String, weight: String, servingSize: String) {
+    fun save(workout: Boolean, name: String, numbers: List<String>, servings: String, type: String, shared: Boolean, servingSize: String) {
         if (busy) return
+        val workoutDraft = exercises
         val values = numbers.map { it.toDoubleOrNull() }
         val count = servings.toDoubleOrNull()
         if (name.trim().length !in 1..80 || values.any { it == null || !it.isFinite() || it < 0 } ||
             (!workout && (count == null || count !in 0.01..50.0)) ||
-            (workout && (exercise.isBlank() || reps.toIntOrNull() == null || reps.toInt() < 1 || weight.toDoubleOrNull() == null || weight.toDouble() < 0))) {
+            (workout && (durationInvalid(numbers.firstOrNull()) || workoutDraft.any { e ->
+                e.name.trim().length !in 1..80 || e.sets.isEmpty() || e.sets.size > 50 || e.sets.any {
+                    val weight = it.weight.toDoubleOrNull()
+                    (it.reps.toIntOrNull() ?: 0) !in 1..1000 || weight == null || !weight.isFinite() || weight !in 0.0..2000.0
+                }
+            }))) {
             message = "Enter a name and valid, nonnegative numbers."; return
         }
         if ((!workout && (values[0]!! > 20000 || values.drop(1).any { it!! > 2000 })) || (workout && values[0]!! > 1440)) {
@@ -53,19 +66,19 @@ class LogViewModel : ViewModel() {
                 val data = mutableMapOf<String, Any>("name" to name.trim(), "shared" to shared, "day" to day, "createdAt" to FieldValue.serverTimestamp())
                 if (workout) {
                     data["durationMin"] = values[0]!!.toInt()
-                    data["exercises"] = listOf(mapOf("name" to exercise.trim(), "sets" to listOf(mapOf("reps" to reps.toInt(), "weightKg" to weight.toDouble()))))
+                    data["exercises"] = workoutDraft.map { e -> mapOf("name" to e.name.trim(), "sets" to e.sets.map { mapOf("reps" to it.reps.toInt(), "weightKg" to it.weight.toDouble()) }) }
                 } else {
                     listOf("kcal", "protein", "carbs", "fat").forEachIndexed { i, key -> data[key] = values[i]!! }
                     data["mealType"] = type; data["servings"] = count!!; data["servingSize"] = servingSize.trim()
                 }
                 val batch = db.batch(); batch.set(ref, data)
                 val crew = CrewRepository(db, UserRepository(db))
-                if (shared && crewId != null) crew.addPostToBatch(batch, crewId, uid, profile.getString("displayName").orEmpty(), if (workout) PostType.WORKOUT else PostType.MEAL, ref.id, if (workout) name.trim() else "${name.trim()} · ${values[0]!! * count!!} kcal · ${values[1]!! * count} g protein", day)
+                if (shared && crewId != null) crew.addPostToBatch(batch, crewId, uid, profile.getString("displayName").orEmpty(), if (workout) PostType.WORKOUT else PostType.MEAL, ref.id, if (workout) "${name.trim()} · ${workoutDraft.size} exercises · ${values[0]!!.toInt()} min" else "${name.trim()} · ${values[0]!! * count!!} kcal · ${values[1]!! * count} g protein", day)
                 if (workout && crewId != null) {
                     // Increment only workouts here; preserve steps maintained by StepRepository.
                     batch.set(db.document("crews/$crewId/weekly/${Dates.weekId()}_$uid"), mapOf("uid" to uid, "weekId" to Dates.weekId(), "workouts" to FieldValue.increment(1), "steps" to FieldValue.increment(0), "updatedAt" to FieldValue.serverTimestamp()), com.google.firebase.firestore.SetOptions.merge())
                 }
-                batch.commit().await(); savedCount++; message = if (workout) "Workout saved." else "Meal saved. Find it on Today."
+                batch.commit().await(); if (workout) exercises = listOf(ExerciseDraft()); savedCount++; message = if (workout) "Workout saved." else "Meal saved. Find it on Today."
             } catch (e: CancellationException) { throw e } catch (e: Exception) { message = e.toFirestoreMessage() }
             finally { busy = false }
         }
@@ -84,16 +97,13 @@ fun LogScreen(vm: LogViewModel = viewModel()) {
     var servings by rememberSaveable { mutableStateOf("1") }
     var type by rememberSaveable { mutableStateOf("breakfast") }
     var duration by rememberSaveable { mutableStateOf("") }
-    var exercise by rememberSaveable { mutableStateOf("") }
-    var reps by rememberSaveable { mutableStateOf("") }
-    var weight by rememberSaveable { mutableStateOf("") }
     var shared by rememberSaveable { mutableStateOf(false) }
     var handledSave by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(vm.savedCount) {
         if (vm.savedCount > handledSave) {
             handledSave = vm.savedCount
             name = ""; kcal = ""; protein = ""; carbs = ""; fat = ""; servings = "1"
-            servingSize = "1 serving"; exercise = ""; reps = ""; weight = ""; duration = ""
+            servingSize = "1 serving"; duration = ""
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -105,9 +115,22 @@ fun LogScreen(vm: LogViewModel = viewModel()) {
         Input("Name", name) { name = it }
         if (workout) {
             Input("Duration (minutes)", duration) { duration = it }
-            Input("Exercise", exercise) { exercise = it }
-            Input("Reps", reps) { reps = it }
-            Input("Weight (kg)", weight) { weight = it }
+            vm.exercises.forEachIndexed { index, draft ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Input("Exercise ${index + 1}", draft.name) { vm.updateExercise(index, draft.copy(name = it)) }
+                        draft.sets.forEachIndexed { setIndex, set ->
+                            Text("Set ${setIndex + 1}")
+                            Input("Reps", set.reps) { value -> vm.updateExercise(index, draft.copy(sets = draft.sets.mapIndexed { i, old -> if (i == setIndex) old.copy(reps = value) else old })) }
+                            Input("Weight (kg)", set.weight) { value -> vm.updateExercise(index, draft.copy(sets = draft.sets.mapIndexed { i, old -> if (i == setIndex) old.copy(weight = value) else old })) }
+                            TextButton(enabled = draft.sets.size > 1 && !vm.busy, onClick = { vm.updateExercise(index, draft.copy(sets = draft.sets.filterIndexed { i, _ -> i != setIndex })) }) { Text("Remove set") }
+                        }
+                        OutlinedButton(enabled = draft.sets.size < 50 && !vm.busy, onClick = { vm.updateExercise(index, draft.copy(sets = draft.sets + SetDraft())) }) { Text("Add set") }
+                        TextButton(enabled = vm.exercises.size > 1 && !vm.busy, onClick = { vm.removeExercise(index) }) { Text("Remove exercise") }
+                    }
+                }
+            }
+            OutlinedButton(enabled = vm.exercises.size < 30 && !vm.busy, onClick = vm::addExercise) { Text("Add exercise") }
         } else {
             Text("Nutrition per serving")
             Input("Calories", kcal) { kcal = it }; Input("Protein (g)", protein) { protein = it }
@@ -125,10 +148,12 @@ fun LogScreen(vm: LogViewModel = viewModel()) {
             Text("Meals stay private unless you turn on sharing.", style = MaterialTheme.typography.bodySmall)
         }
         Text(vm.message, modifier = Modifier.fillMaxWidth())
-        Button(enabled = !vm.busy, onClick = { vm.save(workout, name, if (workout) listOf(duration) else listOf(kcal, protein, carbs, fat), servings, type, shared, exercise, reps, weight, servingSize) }, modifier = Modifier.fillMaxWidth()) { Text(if (vm.busy) "Saving…" else "Save") }
+        Button(enabled = !vm.busy, onClick = { vm.save(workout, name, if (workout) listOf(duration) else listOf(kcal, protein, carbs, fat), servings, type, shared, servingSize) }, modifier = Modifier.fillMaxWidth()) { Text(if (vm.busy) "Saving…" else "Save") }
     }
 }
 
 @Composable private fun Input(label: String, value: String, change: (String) -> Unit) {
     OutlinedTextField(value, change, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = if (label in listOf("Calories", "Protein (g)", "Carbs (g)", "Fat (g)", "Servings", "Reps", "Weight (kg)", "Duration (minutes)")) KeyboardType.Decimal else KeyboardType.Text))
 }
+
+private fun durationInvalid(value: String?) = value?.toIntOrNull()?.let { it !in 0..1440 } ?: true
