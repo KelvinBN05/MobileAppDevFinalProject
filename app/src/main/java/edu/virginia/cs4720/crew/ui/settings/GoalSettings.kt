@@ -20,9 +20,11 @@ fun GoalSettings() {
     var steps by rememberSaveable(current.steps) { mutableStateOf(current.steps.toString()) }
     var meals by rememberSaveable(current.shareMeals) { mutableStateOf(current.shareMeals) }
     var workouts by rememberSaveable(current.shareWorkouts) { mutableStateOf(current.shareWorkouts) }
+    var pounds by rememberSaveable(current.pounds) { mutableStateOf(current.pounds) }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    Row { Text("Show weights in pounds"); Switch(pounds, { pounds = it }) }
     Text("Daily goals", style = MaterialTheme.typography.titleMedium)
     OutlinedTextField(calories, { calories = it }, label = { Text("Calories (1–20000)") }, singleLine = true)
     OutlinedTextField(protein, { protein = it }, label = { Text("Protein grams (1–2000)") }, singleLine = true)
@@ -37,7 +39,7 @@ fun GoalSettings() {
         else {
             busy = true
             scope.launch {
-                try { repository.save(CrewSettings(c, p, s, meals, workouts)); message = "Settings saved." }
+                try { repository.save(CrewSettings(c, p, s, meals, workouts, pounds)); message = "Settings saved." }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { message = "Couldn't save settings. Try again." }
                 finally { busy = false }

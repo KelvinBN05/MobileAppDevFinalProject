@@ -193,7 +193,7 @@ fun LogScreen(vm: LogViewModel = viewModel()) {
                         draft.sets.forEachIndexed { setIndex, set ->
                             Text("Set ${setIndex + 1}")
                             Input("Reps", set.reps) { value -> vm.updateExercise(index, draft.copy(sets = draft.sets.mapIndexed { i, old -> if (i == setIndex) old.copy(reps = value) else old })) }
-                            Input("Weight (kg)", set.weight) { value -> vm.updateExercise(index, draft.copy(sets = draft.sets.mapIndexed { i, old -> if (i == setIndex) old.copy(weight = value) else old })) }
+                            WeightInput(set.weight, defaults?.pounds == true) { value -> vm.updateExercise(index, draft.copy(sets = draft.sets.mapIndexed { i, old -> if (i == setIndex) old.copy(weight = value) else old })) }
                             TextButton(enabled = draft.sets.size > 1 && !vm.busy, onClick = { vm.updateExercise(index, draft.copy(sets = draft.sets.filterIndexed { i, _ -> i != setIndex })) }) { Text("Remove set") }
                         }
                         OutlinedButton(enabled = draft.sets.size < 50 && !vm.busy, onClick = { vm.updateExercise(index, draft.copy(sets = draft.sets + SetDraft())) }) { Text("Add set") }
@@ -228,3 +228,27 @@ fun LogScreen(vm: LogViewModel = viewModel()) {
 }
 
 private fun durationInvalid(value: String?) = value?.toIntOrNull()?.let { it !in 0..1440 } ?: true
+
+
+/** Input uses the selected unit; draft and Firestore always store kilograms. */
+@Composable
+fun WeightInput(kilograms: String, pounds: Boolean, change: (String) -> Unit) {
+    var display by rememberSaveable(pounds) { mutableStateOf(
+        if (pounds) kilograms.toDoubleOrNull()?.let { (it * 2.2046226218).toString() }.orEmpty() else kilograms
+    ) }
+    // A loaded template or a reset can replace the draft without a keyboard event.
+    var lastValue by remember { mutableStateOf(kilograms) }
+    LaunchedEffect(kilograms, pounds) {
+        if (kilograms != lastValue) {
+            display = if (pounds) kilograms.toDoubleOrNull()?.let { (it * 2.2046226218).toString() }.orEmpty() else kilograms
+            lastValue = kilograms
+        }
+    }
+    OutlinedTextField(display, { value ->
+        display = value
+        val stored = if (pounds) value.toDoubleOrNull()?.let { (it / 2.2046226218).toString() }.orEmpty() else value
+        lastValue = stored
+        change(stored)
+    }, label = { Text(if (pounds) "Weight (lb)" else "Weight (kg)") }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+}

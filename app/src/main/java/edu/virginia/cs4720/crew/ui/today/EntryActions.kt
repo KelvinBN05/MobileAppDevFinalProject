@@ -25,6 +25,9 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val preferences = remember { edu.virginia.cs4720.crew.data.SettingsRepository(context) }
+    val settings by preferences.settings.collectAsState(initial = edu.virginia.cs4720.crew.data.CrewSettings())
     Row {
         TextButton(enabled = !busy, onClick = { editing = true; error = "" }) { Text("Edit") }
         TextButton(enabled = !busy, onClick = { deleting = true; error = "" }) { Text("Delete") }
@@ -62,7 +65,7 @@ fun EntryActions(entry: DocumentSnapshot, workout: Boolean) {
                             exercise.sets.forEachIndexed { setIndex, set ->
                                 Text("Set ${setIndex + 1}")
                                 OutlinedTextField(set.reps, { value -> updateExercise(index, exercise.copy(sets = exercise.sets.mapIndexed { i, old -> if (i == setIndex) old.copy(reps = value) else old })) }, label = { Text("Reps") })
-                                OutlinedTextField(set.weight, { value -> updateExercise(index, exercise.copy(sets = exercise.sets.mapIndexed { i, old -> if (i == setIndex) old.copy(weight = value) else old })) }, label = { Text("Weight (kg)") })
+                                edu.virginia.cs4720.crew.ui.log.WeightInput(set.weight, settings.pounds) { value -> updateExercise(index, exercise.copy(sets = exercise.sets.mapIndexed { i, old -> if (i == setIndex) old.copy(weight = value) else old })) }
                                 TextButton(enabled = !busy && exercise.sets.size > 1, onClick = { updateExercise(index, exercise.copy(sets = exercise.sets.filterIndexed { i, _ -> i != setIndex })) }) { Text("Remove set") }
                             }
                             TextButton(enabled = !busy && exercise.sets.size < 50, onClick = { updateExercise(index, exercise.copy(sets = exercise.sets + SetDraft())) }) { Text("Add set") }
