@@ -26,6 +26,9 @@ jobs:
           java-version: '21'
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
       - name: Install compile SDK
         run: sdkmanager "platforms;android-37"
       - name: Set up Gradle
