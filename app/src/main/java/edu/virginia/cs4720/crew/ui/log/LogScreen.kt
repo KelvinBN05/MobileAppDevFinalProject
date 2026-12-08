@@ -28,6 +28,50 @@ class LogViewModel : ViewModel() {
     fun updateExercise(index: Int, value: ExerciseDraft) { exercises = exercises.mapIndexed { i, old -> if (i == index) value else old } }
     fun addExercise() { if (exercises.size < 30) exercises = exercises + ExerciseDraft() }
     fun removeExercise(index: Int) { if (exercises.size > 1) exercises = exercises.filterIndexed { i, _ -> i != index } }
+    var templates by mutableStateOf<List<com.google.firebase.firestore.DocumentSnapshot>>(emptyList()); private set
+    fun loadTemplates() {
+        viewModelScope.launch {
+            try {
+                val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@launch
+                templates = FirebaseFirestore.getInstance().collection("users/$uid/templates").get().await().documents
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message = e.toFirestoreMessage() }
+        }
+    }
+    fun useTemplate(template: com.google.firebase.firestore.DocumentSnapshot) {
+        if (busy) return
+        val items = template.get("exercises") as? List<*> ?: return
+        val restored = items.mapNotNull { item ->
+            val exercise = item as? Map<*, *> ?: return@mapNotNull null
+            val sets = (exercise["sets"] as? List<*>).orEmpty().mapNotNull setRow@ { row ->
+                val set = row as? Map<*, *> ?: return@setRow null
+                SetDraft(set["reps"].toString(), set["weightKg"].toString())
+            }
+            ExerciseDraft(exercise["name"]?.toString().orEmpty(), sets.ifEmpty { listOf(SetDraft()) })
+        }
+        if (restored.isNotEmpty()) { exercises = restored; message = "Template loaded." }
+    }
+    fun saveTemplate(name: String) {
+        if (busy) return
+        val draft = exercises
+        if (name.trim().length !in 1..80 || draft.any { e -> e.name.trim().length !in 1..80 || e.sets.any {
+            val weight = it.weight.toDoubleOrNull()
+            (it.reps.toIntOrNull() ?: 0) !in 1..1000 || weight == null || !weight.isFinite() || weight !in 0.0..2000.0
+        } }) { message = "Enter a workout name and valid exercises, reps, and weights first."; return }
+        busy = true
+        viewModelScope.launch {
+            try {
+                val uid = FirebaseAuth.getInstance().currentUser?.uid ?: error("Sign in first.")
+                FirebaseFirestore.getInstance().collection("users/$uid/templates").add(mapOf(
+                    "name" to name.trim(), "createdAt" to FieldValue.serverTimestamp(),
+                    "exercises" to draft.map { e -> mapOf("name" to e.name.trim(), "sets" to e.sets.map { mapOf("reps" to it.reps.toInt(), "weightKg" to it.weight.toDouble()) }) }
+                )).await()
+                message = "Template saved."; loadTemplates()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message = e.toFirestoreMessage() }
+            finally { busy = false }
+        }
+    }
     var busy by mutableStateOf(false); private set
     var message by mutableStateOf(""); private set
     var savedCount by mutableIntStateOf(0); private set
@@ -98,6 +142,7 @@ fun LogScreen(vm: LogViewModel = viewModel()) {
     var type by rememberSaveable { mutableStateOf("breakfast") }
     var duration by rememberSaveable { mutableStateOf("") }
     var shared by rememberSaveable { mutableStateOf(false) }
+    var showTemplates by rememberSaveable { mutableStateOf(false) }
     var handledSave by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(vm.savedCount) {
         if (vm.savedCount > handledSave) {
@@ -114,6 +159,18 @@ fun LogScreen(vm: LogViewModel = viewModel()) {
         }
         Input("Name", name) { name = it }
         if (workout) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = !vm.busy, onClick = { vm.loadTemplates(); showTemplates = true }) { Text("Use template") }
+                OutlinedButton(enabled = !vm.busy, onClick = { vm.saveTemplate(name) }) { Text("Save template") }
+            }
+            if (showTemplates) {
+                Text("Saved templates", style = MaterialTheme.typography.titleMedium)
+                if (vm.templates.isEmpty()) Text("No templates loaded. Save a workout as a template first.")
+                vm.templates.forEach { template ->
+                    TextButton(enabled = !vm.busy, onClick = { vm.useTemplate(template); name = template.getString("name").orEmpty(); showTemplates = false }) { Text(template.getString("name").orEmpty()) }
+                }
+                TextButton(onClick = { showTemplates = false }) { Text("Close templates") }
+            }
             Input("Duration (minutes)", duration) { duration = it }
             vm.exercises.forEachIndexed { index, draft ->
                 Card(Modifier.fillMaxWidth()) {
