@@ -37,4 +37,4 @@ Compilation and device behavior are not yet verified. The assistant environment 
 7. Food lookup is by barcode; name-based food search is not implemented.
 8. Finish project webpage and generate the final APK after checks pass.
 
-The rest timer displays completion in the app; it does not send a background notification. Workout drafts survive rotation in the ViewModel but are not persisted through process death. Nutrition lookup supplies per-100g/ml values; verify the package and fill missing fields before saving.
+The rest timer displays completion in the app; it does not send a background notification. Workout exercise/set drafts use SavedStateHandle for process recreation; other form fields and the rest timer use saved Compose state. Test recreation on a device before delivery. Nutrition lookup supplies per-100g/ml values; verify the package and fill missing fields before saving.

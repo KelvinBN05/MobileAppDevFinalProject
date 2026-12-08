@@ -23,11 +23,17 @@ import kotlinx.coroutines.launch
 data class SetDraft(val reps: String = "", val weight: String = "")
 data class ExerciseDraft(val name: String = "", val sets: List<SetDraft> = listOf(SetDraft()))
 
-class LogViewModel : ViewModel() {
-    var exercises by mutableStateOf(listOf(ExerciseDraft())); private set
-    fun updateExercise(index: Int, value: ExerciseDraft) { exercises = exercises.mapIndexed { i, old -> if (i == index) value else old } }
-    fun addExercise() { if (exercises.size < 30) exercises = exercises + ExerciseDraft() }
-    fun removeExercise(index: Int) { if (exercises.size > 1) exercises = exercises.filterIndexed { i, _ -> i != index } }
+class LogViewModel(private val savedState: androidx.lifecycle.SavedStateHandle) : ViewModel() {
+    var exercises by mutableStateOf(restoreExercises(savedState.get<String>("exercise_draft"))); private set
+    private fun replaceExercises(value: List<ExerciseDraft>) {
+        exercises = value.take(30).map { exercise ->
+            exercise.copy(name = exercise.name.take(80), sets = exercise.sets.take(50).map { it.copy(reps = it.reps.take(8), weight = it.weight.take(24)) })
+        }
+        savedState["exercise_draft"] = encodeExercises(exercises)
+    }
+    fun updateExercise(index: Int, value: ExerciseDraft) { replaceExercises(exercises.mapIndexed { i, old -> if (i == index) value else old }) }
+    fun addExercise() { if (exercises.size < 30) replaceExercises(exercises + ExerciseDraft()) }
+    fun removeExercise(index: Int) { if (exercises.size > 1) replaceExercises(exercises.filterIndexed { i, _ -> i != index }) }
     var templates by mutableStateOf<List<com.google.firebase.firestore.DocumentSnapshot>>(emptyList()); private set
     fun loadTemplates() {
         viewModelScope.launch {
@@ -49,7 +55,7 @@ class LogViewModel : ViewModel() {
             }
             ExerciseDraft(exercise["name"]?.toString().orEmpty(), sets.ifEmpty { listOf(SetDraft()) })
         }
-        if (restored.isNotEmpty()) { exercises = restored; message = "Template loaded." }
+        if (restored.isNotEmpty()) { replaceExercises(restored); message = "Template loaded." }
     }
     fun saveTemplate(name: String) {
         if (busy) return
@@ -122,7 +128,7 @@ class LogViewModel : ViewModel() {
                     // Increment only workouts here; preserve steps maintained by StepRepository.
                     batch.set(db.document("crews/$crewId/weekly/${Dates.weekId()}_$uid"), mapOf("uid" to uid, "weekId" to Dates.weekId(), "workouts" to FieldValue.increment(1), "steps" to FieldValue.increment(0), "updatedAt" to FieldValue.serverTimestamp()), com.google.firebase.firestore.SetOptions.merge())
                 }
-                batch.commit().await(); if (workout) exercises = listOf(ExerciseDraft()); savedCount++; message = if (workout) "Workout saved." else "Meal saved. Find it on Today."
+                batch.commit().await(); if (workout) replaceExercises(listOf(ExerciseDraft())); savedCount++; message = if (workout) "Workout saved." else "Meal saved. Find it on Today."
             } catch (e: CancellationException) { throw e } catch (e: Exception) { message = e.toFirestoreMessage() }
             finally { busy = false }
         }
@@ -255,4 +261,26 @@ fun WeightInput(kilograms: String, pounds: Boolean, change: (String) -> Unit) {
         change(stored)
     }, label = { Text(if (pounds) "Weight (lb)" else "Weight (kg)") }, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+}
+
+
+private fun encodeExercises(value: List<ExerciseDraft>): String = org.json.JSONArray().apply {
+    value.forEach { exercise -> put(org.json.JSONObject().put("name", exercise.name).put("sets", org.json.JSONArray().apply {
+        exercise.sets.forEach { set -> put(org.json.JSONObject().put("reps", set.reps).put("weight", set.weight)) }
+    })) }
+}.toString()
+
+private fun restoreExercises(encoded: String?): List<ExerciseDraft> {
+    if (encoded == null) return listOf(ExerciseDraft())
+    return try {
+        val array = org.json.JSONArray(encoded)
+        (0 until minOf(array.length(), 30)).map { index ->
+            val exercise = array.getJSONObject(index)
+            val sets = exercise.getJSONArray("sets")
+            ExerciseDraft(exercise.getString("name"), (0 until minOf(sets.length(), 50)).map { i ->
+                val set = sets.getJSONObject(i)
+                SetDraft(set.getString("reps"), set.getString("weight"))
+            }.ifEmpty { listOf(SetDraft()) })
+        }.ifEmpty { listOf(ExerciseDraft()) }
+    } catch (_: org.json.JSONException) { listOf(ExerciseDraft()) }
 }
