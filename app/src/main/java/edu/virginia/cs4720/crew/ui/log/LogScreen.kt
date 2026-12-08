@@ -143,6 +143,19 @@ fun LogScreen(vm: LogViewModel = viewModel()) {
     var duration by rememberSaveable { mutableStateOf("") }
     var shared by rememberSaveable { mutableStateOf(false) }
     var showTemplates by rememberSaveable { mutableStateOf(false) }
+    val settingsContext = androidx.compose.ui.platform.LocalContext.current
+    val settingsRepository = remember { SettingsRepository(settingsContext) }
+    val defaults by settingsRepository.settings.collectAsState(initial = null)
+    var appliedDefault by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(defaults, workout) {
+        defaults?.let { value ->
+            val kind = if (workout) "workout" else "meal"
+            if (appliedDefault != kind) {
+                shared = if (workout) value.shareWorkouts else value.shareMeals
+                appliedDefault = kind
+            }
+        }
+    }
     var handledSave by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(vm.savedCount) {
         if (vm.savedCount > handledSave) {

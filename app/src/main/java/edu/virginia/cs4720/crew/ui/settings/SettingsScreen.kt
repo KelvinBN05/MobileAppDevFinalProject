@@ -63,6 +63,8 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            GoalSettings()
+            HorizontalDivider()
             Text("Account", style = MaterialTheme.typography.titleMedium)
             Text(profile?.displayName ?: "…", style = MaterialTheme.typography.bodyLarge)
             email?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }

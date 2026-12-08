@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,6 +55,9 @@ fun TodayScreen(
     onEnableSteps: (permissionGranted: Boolean) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val settingsContext = androidx.compose.ui.platform.LocalContext.current
+    val settingsRepository = androidx.compose.runtime.remember { edu.virginia.cs4720.crew.data.SettingsRepository(settingsContext) }
+    val settings by settingsRepository.settings.collectAsState(initial = edu.virginia.cs4720.crew.data.CrewSettings())
     Scaffold(
         topBar = {
             TopAppBar(
@@ -83,7 +87,7 @@ fun TodayScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            StepCard(steps = steps, goal = DEFAULT_STEP_GOAL, onEnable = onEnableSteps)
+            StepCard(steps = steps, goal = settings.steps, onEnable = onEnableSteps)
 
             DailyLogs()
 
@@ -167,6 +171,8 @@ private fun TodayPreview() {
 @Composable
 private fun DailyLogs() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val settingsRepository = androidx.compose.runtime.remember { edu.virginia.cs4720.crew.data.SettingsRepository(context) }
+    val settings by settingsRepository.settings.collectAsState(initial = edu.virginia.cs4720.crew.data.CrewSettings())
     var day by rememberSaveable { mutableStateOf(Dates.dayKey()) }
     var meals by androidx.compose.runtime.remember { mutableStateOf<List<com.google.firebase.firestore.DocumentSnapshot>>(emptyList()) }
     var workouts by androidx.compose.runtime.remember { mutableStateOf<List<com.google.firebase.firestore.DocumentSnapshot>>(emptyList()) }
@@ -212,6 +218,7 @@ private fun DailyLogs() {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("%.0f kcal · %.1f g protein".format(calories, protein), style = MaterialTheme.typography.titleLarge)
+                    Text("Goals: ${settings.calories} kcal · ${settings.protein} g protein")
                     Text("${meals.size} meals · ${workouts.size} workouts")
                 }
             }
