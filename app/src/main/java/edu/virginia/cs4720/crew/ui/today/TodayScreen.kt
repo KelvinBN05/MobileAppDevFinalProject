@@ -166,29 +166,91 @@ private fun TodayPreview() {
 
 @Composable
 private fun DailyLogs() {
-    var text by rememberSaveable { mutableStateOf("Loading entries…") }
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var day by rememberSaveable { mutableStateOf(Dates.dayKey()) }
+    var meals by androidx.compose.runtime.remember { mutableStateOf<List<com.google.firebase.firestore.DocumentSnapshot>>(emptyList()) }
+    var workouts by androidx.compose.runtime.remember { mutableStateOf<List<com.google.firebase.firestore.DocumentSnapshot>>(emptyList()) }
+    var mealLoaded by androidx.compose.runtime.remember { mutableStateOf(false) }
+    var workoutLoaded by androidx.compose.runtime.remember { mutableStateOf(false) }
+    var error by androidx.compose.runtime.remember { mutableStateOf("") }
+    val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+    androidx.compose.runtime.DisposableEffect(day, uid) {
+        meals = emptyList(); workouts = emptyList(); error = ""
+        mealLoaded = false; workoutLoaded = false
         val registrations = mutableListOf<com.google.firebase.firestore.ListenerRegistration>()
-        val meals = mutableListOf<com.google.firebase.firestore.DocumentSnapshot>()
-        val workouts = mutableListOf<com.google.firebase.firestore.DocumentSnapshot>()
-        fun refresh() {
-            val kcal = meals.sumOf { (it.getDouble("kcal") ?: 0.0) * (it.getDouble("servings") ?: 1.0) }
-            val protein = meals.sumOf { (it.getDouble("protein") ?: 0.0) * (it.getDouble("servings") ?: 1.0) }
-            text = "%.0f kcal · %.0f g protein\n\n".format(kcal, protein) +
-                (meals + workouts).joinToString("\n") { it.getString("name") ?: "Workout" }.ifEmpty { "No entries today." }
-        }
-        if (uid != null) {
-            listOf("meals" to meals, "workouts" to workouts).forEach { (collection, target) ->
-                registrations += com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                    .collection("users/$uid/$collection").whereEqualTo("day", Dates.dayKey())
-                    .addSnapshotListener { snapshot, error ->
-                        if (error != null) text = "Unable to load entries: ${error.localizedMessage}"
-                        else if (snapshot != null) { target.clear(); target.addAll(snapshot.documents); refresh() }
+        if (uid == null) error = "Sign in to see your entries."
+        else listOf("meals", "workouts").forEach { collection ->
+            registrations += com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                .collection("users/$uid/$collection").whereEqualTo("day", day)
+                .addSnapshotListener { snapshot, failure ->
+                    if (failure != null) error = "Unable to load entries. Check your connection and try another date."
+                    else if (snapshot != null) {
+                        val entries = snapshot.documents.sortedByDescending { it.getTimestamp("createdAt") }
+                        if (collection == "meals") { meals = entries; mealLoaded = true }
+                        else { workouts = entries; workoutLoaded = true }
                     }
-            }
+                }
         }
         onDispose { registrations.forEach { it.remove() } }
     }
-    Card(Modifier.fillMaxWidth()) { Text(text, Modifier.padding(16.dp)) }
+    val ready = mealLoaded && workoutLoaded && error.isEmpty()
+    val calories = meals.sumOf { (it.getDouble("kcal") ?: 0.0) * (it.getDouble("servings") ?: 1.0) }
+    val protein = meals.sumOf { (it.getDouble("protein") ?: 0.0) * (it.getDouble("servings") ?: 1.0) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedDateButton(day) {
+            val selected = java.time.LocalDate.parse(day)
+            android.app.DatePickerDialog(context, { _, year, month, date ->
+                day = java.time.LocalDate.of(year, month + 1, date).toString()
+            }, selected.year, selected.monthValue - 1, selected.dayOfMonth).show()
+        }
+        TextButton(onClick = { day = Dates.dayKey() }) { Text("Today") }
+    }
+    when {
+        error.isNotEmpty() -> Text(error, color = MaterialTheme.colorScheme.error)
+        !ready -> Text("Loading entries…")
+        else -> {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("%.0f kcal · %.1f g protein".format(calories, protein), style = MaterialTheme.typography.titleLarge)
+                    Text("${meals.size} meals · ${workouts.size} workouts")
+                }
+            }
+            if (meals.isEmpty() && workouts.isEmpty()) Text("No entries for this date.")
+            meals.forEach { meal ->
+                val servings = meal.getDouble("servings") ?: 1.0
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(meal.getString("name").orEmpty(), style = MaterialTheme.typography.titleMedium)
+                        Text("${meal.getString("mealType").orEmpty()} · $servings servings")
+                        Text("%.0f kcal · %.1f g protein".format((meal.getDouble("kcal") ?: 0.0) * servings, (meal.getDouble("protein") ?: 0.0) * servings))
+                        Text(if (meal.getBoolean("shared") == true) "Shared with crew" else "Private")
+                    }
+                }
+            }
+            workouts.forEach { workout ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(workout.getString("name") ?: "Workout", style = MaterialTheme.typography.titleMedium)
+                        Text("${workout.getLong("durationMin") ?: 0} min · ${(workout.get("exercises") as? List<*>)?.size ?: 0} exercises")
+                        Text(if (workout.getBoolean("shared") == true) "Shared with crew" else "Private")
+                    }
+                }
+            }
+            Button(onClick = {
+                val summary = "Crew summary · $day\n" +
+                    "%.0f kcal · %.1f g protein\n".format(calories, protein) +
+                    "${meals.size} meals · ${workouts.size} workouts"
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(android.content.Intent.EXTRA_TEXT, summary)
+                }
+                context.startActivity(android.content.Intent.createChooser(send, "Share daily summary"))
+            }) { Text("Share this day's summary") }
+        }
+    }
+}
+
+@Composable
+private fun OutlinedDateButton(day: String, onClick: () -> Unit) {
+    androidx.compose.material3.OutlinedButton(onClick = onClick) { Text(day) }
 }
